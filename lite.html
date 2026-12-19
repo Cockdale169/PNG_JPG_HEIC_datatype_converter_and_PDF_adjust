@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QuC Lite — 超輕量本機轉檔工具</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23111'/><text x='16' y='22' text-anchor='middle' font-family='sans-serif' font-size='16' font-weight='700' fill='%23fff'>Q</text></svg>">
+<script src="vendor/pdf-lib.min.js"></script>
+<script src="vendor/pdf.min.js"></script>
+<script src="vendor/heic2any.min.js"></script>
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/sortable.min.js"></script>
+<script src="core/utils.js"></script>
+<script src="core/io.js"></script>
+<script src="core/image-engine.js"></script>
+<script src="core/pdf-engine.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:980px;padding:12px 14px 40px;font:14px/1.45 system-ui,-apple-system,"Segoe UI","Microsoft JhengHei",sans-serif;color:#111;background:#fafafa}
+h1{margin:0;font-size:18px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;padding-bottom:8px;border-bottom:1px solid #ccc;margin-bottom:10px}
+.meta{font-size:12px;color:#555}
+.mono{font-family:ui-monospace,Consolas,monospace}
+nav{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+nav button{padding:6px 12px;border:1px solid #999;background:#fff;color:#111;cursor:pointer;font-size:13px}
+nav button.active{background:#111;color:#fff;border-color:#111;font-weight:600}
+.panel{display:none}
+.panel.active{display:block}
+.drop{border:2px dashed #888;background:#fff;padding:18px 12px;text-align:center;cursor:pointer;margin-bottom:10px}
+.drop.over{border-color:#0055cc;background:#eef5ff}
+.drop small{display:block;color:#555;margin-top:4px}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 10px;background:#fff;border:1px solid #ccc;margin-bottom:10px}
+.bar label{font-size:12px;color:#333;display:inline-flex;align-items:center;gap:4px}
+select,input[type=number],input[type=text],button{font:inherit;font-size:13px}
+select,input[type=number],input[type=text]{padding:3px 6px;border:1px solid #999;background:#fff}
+button{padding:4px 10px;border:1px solid #888;background:#f2f2f2;color:#111;cursor:pointer}
+button:hover:not(:disabled){background:#e4e4e4}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.pri{background:#0055cc;border-color:#0044aa;color:#fff}
+button.pri:hover:not(:disabled){background:#0044aa}
+button.ok{background:#137333;border-color:#0f5c28;color:#fff}
+button.ok:hover:not(:disabled){background:#0f5c28}
+button.del{color:#b00020;border-color:#d99}
+.grow{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.status{font-size:12px;color:#333;background:#eee;border:1px solid #ccc;padding:5px 8px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+progress{width:100%;height:14px;display:block;margin-top:4px}
+.prog-box{display:none;padding:8px 10px;border:1px solid #ccc;background:#fff;margin-bottom:10px;font-size:12px}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #ccc;font-size:13px}
+th,td{padding:6px 8px;border-bottom:1px solid #e0e0e0;text-align:left;vertical-align:middle}
+th{background:#f3f3f3;font-weight:600;font-size:12px}
+.thumb{width:40px;height:40px;object-fit:cover;border:1px solid #ccc;display:block;background:#eee;cursor:zoom-in}
+.ok-txt{color:#137333;font-weight:600}
+.err-txt{color:#b00020;font-weight:600}
+.pdf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px}
+.p-card{background:#fff;border:1px solid #bbb;padding:6px;display:flex;flex-direction:column;gap:4px;cursor:grab}
+.p-card.ghost{opacity:.35;border-style:dashed}
+.p-card.flash{outline:2px solid #0055cc}
+.p-prev{height:156px;background:#f0f0f0;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid #ddd;cursor:zoom-in}
+.p-prev canvas{max-width:100%;max-height:100%;display:block}
+.p-ph{font-size:12px;color:#666}
+.p-foot{display:flex;justify-content:space-between;align-items:center;font-size:12px}
+.p-foot button{padding:1px 6px;font-size:12px}
+.hide{display:none!important}
+.file-in{display:none}
+.result{padding:10px;border:1px solid #137333;background:#f2faf4;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.result a{display:inline-block;padding:5px 12px;background:#137333;color:#fff;text-decoration:none;font-size:13px}
+dialog{border:1px solid #666;padding:10px;background:#fff;max-width:94vw;max-height:92vh;color:#111}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+.dlg-hd{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;font-size:13px}
+.dlg-stage{display:flex;align-items:center;justify-content:center;background:#eee;border:1px solid #ccc;max-height:74vh;overflow:auto;position:relative}
+.dlg-stage img,.dlg-stage canvas{max-width:88vw;max-height:72vh;display:block}
+.cmp-wrap{position:relative;display:inline-block;line-height:0}
+.cmp-wrap img{display:block;max-width:86vw;max-height:66vh}
+.cmp-after{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;clip-path:inset(0 0 0 50%)}
+.cmp-line{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#0055cc;pointer-events:none}
+.dlg-ft{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;font-size:12px}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>QuC Lite <span class="meta">超輕量本機轉檔與 PDF 工具</span></h1>
+  <span class="meta">100% 離線瀏覽器運算 · 零上傳 · 零動畫</span>
+</header>
+
+<div class="status">
+  <span id="status_msg">就緒。檔案僅於本機記憶體處理，清空即釋放。</span>
+  <span class="mono" id="stat_line">已處理 0 檔 · 節省 0 B</span>
+</div>
+
+<nav role="tablist">
+  <button type="button" class="active" data-tab="t_img" onclick="switchTab(this)">1. 圖片轉檔 / 壓縮</button>
+  <button type="button" data-tab="t_pdf" onclick="switchTab(this)">2. PDF 頁面編排</button>
+  <button type="button" data-tab="t_cmp" onclick="switchTab(this)">3. PDF 瘦身壓縮</button>
+</nav>
+
+<!-- 1. IMAGE -->
+<section id="t_img" class="panel active">
+  <div id="img_drop" class="drop" onclick="$('img_in').click()">
+    <strong>點擊選取或拖曳圖片至此（支援 Ctrl+V 貼上）</strong>
+    <small>支援 HEIC / HEIF / PNG / JPG / WEBP / BMP</small>
+    <input id="img_in" class="file-in" type="file" multiple accept=".heic,.heif,.png,.jpg,.jpeg,.webp,.bmp">
+  </div>
+
+  <div class="bar">
+    <label>格式
+      <select id="img_fmt" onchange="$('q_wrap').style.opacity=this.value==='image/png'?.4:1">
+        <option value="image/jpeg" selected>JPG</option>
+        <option value="image/png">PNG (無損)</option>
+        <option value="image/webp">WEBP</option>
+      </select>
+    </label>
+    <label id="q_wrap">品質
+      <input id="img_q" type="range" min="10" max="100" value="85" oninput="$('img_q_v').textContent=this.value+'%'">
+      <span id="img_q_v" class="mono">85%</span>
+    </label>
+    <label>尺寸
+      <select id="img_rm" onchange="onResizeChange()">
+        <option value="original" selected>原始</option>
+        <option value="2560">最大寬 2560px</option>
+        <option value="1920">最大寬 1920px</option>
+        <option value="1280">最大寬 1280px</option>
+        <option value="800">最大寬 800px</option>
+        <option value="scale_75">縮小 75%</option>
+        <option value="scale_50">縮小 50%</option>
+        <option value="custom">自訂寬高</option>
+      </select>
+    </label>
+    <span id="cw_wrap" class="hide">
+      <input id="cw" type="number" placeholder="寬" min="1" max="20000" style="width:68px" oninput="onCW()">
+      ×
+      <input id="ch" type="number" placeholder="高" min="1" max="20000" style="width:68px" oninput="onCH()">
+      <label><input id="lock_r" type="checkbox" checked onchange="onLockChange()">鎖定比例</label>
+    </span>
+    <label>大小上限
+      <select id="img_sz" onchange="$('sz_custom').classList.toggle('hide',this.value!=='custom')">
+        <option value="none" selected>不限制</option>
+        <option value="pct_70">原檔 70%</option>
+        <option value="pct_50">原檔 50%</option>
+        <option value="pct_30">原檔 30%</option>
+        <option value="pct_10">原檔 10%</option>
+        <option value="mb_10">≤ 10 MB</option>
+        <option value="mb_5">≤ 5 MB</option>
+        <option value="mb_2">≤ 2 MB</option>
+        <option value="mb_1">≤ 1 MB</option>
+        <option value="kb_500">≤ 500 KB</option>
+        <option value="custom">自訂 MB</option>
+      </select>
+    </label>
+    <input id="sz_custom" class="hide" type="number" min="0.05" step="0.1" value="1" style="width:64px" title="上限 MB">
+    <div class="grow">
+      <button id="btn_conv" class="pri" type="button" onclick="processAllImages()" disabled>開始轉檔</button>
+      <button id="btn_i2p" type="button" onclick="exportImagesToPdf()" disabled>合併為 PDF</button>
+      <button id="btn_dl_all" class="ok hide" type="button" onclick="downloadAllFiles()">逐檔下載全部</button>
+      <button id="btn_dl_dir" class="ok hide" type="button" onclick="saveAllToFolder()">存入資料夾</button>
+      <button id="btn_zip" class="hide" type="button" onclick="downloadAllZip()">打包 ZIP</button>
+      <button type="button" onclick="clearImages()">清空</button>
+    </div>
+  </div>
+
+  <div id="img_prog" class="prog-box">
+    <span id="img_prog_txt">處理中...</span>
+    <progress id="img_prog_bar" max="100" value="0"></progress>
+  </div>
+
+  <table id="img_tbl" class="hide">
+    <thead><tr><th style="width:48px">縮圖</th><th>檔名</th><th>原始</th><th>結果</th><th style="width:178px">操作</th></tr></thead>
+    <tbody id="img_tbody"></tbody>
+  </table>
+</section>
+
+<!-- 2. PDF PAGES -->
+<section id="t_pdf" class="panel">
+  <div id="pdf_drop" class="drop" onclick="$('pdf_in').click()">
+    <strong>點擊選取或拖曳 PDF 至此（可多選合併）</strong>
+    <small>懶載入縮圖 · 拖曳排序 · 旋轉 / 刪頁 / 區間匯出 / 轉 JPG</small>
+    <input id="pdf_in" class="file-in" type="file" accept=".pdf" multiple>
+  </div>
+
+  <div id="pdf_bar" class="bar hide">
+    <strong id="pdf_sum" class="mono">共 0 頁</strong>
+    <button type="button" onclick="$('pdf_add').click()">+ 插入 PDF</button>
+    <input id="pdf_add" class="file-in" type="file" accept=".pdf" multiple onchange="appendPdfFiles(this.files)">
+    <button type="button" onclick="rotateAll(90)">全部旋轉 90°</button>
+    <button type="button" class="del" onclick="resetPdf()">清空</button>
+    <div class="grow">
+      <select id="p2i_mode" title="圖片匯出方式">
+        <option value="files" selected>逐檔下載 JPG</option>
+        <option value="dir" id="opt_p2i_dir">存入資料夾</option>
+        <option value="zip">打包 ZIP</option>
+      </select>
+      <button id="btn_p2i" type="button" onclick="exportPdfImages()">匯出圖片</button>
+      <button id="btn_pexp" class="ok" type="button" onclick="exportEditedPdf()">匯出 PDF</button>
+    </div>
+  </div>
+
+  <div id="pdf_tools" class="bar hide">
+    <label>分頁
+      <select id="pdf_chunk" onchange="setChunk(+this.value)">
+        <option value="0">全部</option>
+        <option value="50">50 頁/區</option>
+        <option value="100">100 頁/區</option>
+      </select>
+    </label>
+    <span id="chunk_nav" class="hide">
+      <button id="c_prev" type="button" onclick="stepChunk(-1)">‹</button>
+      <span id="c_info" class="mono"></span>
+      <button id="c_next" type="button" onclick="stepChunk(1)">›</button>
+    </span>
+    <label>跳頁
+      <input id="pdf_jump" type="number" min="1" style="width:62px" onkeydown="if(event.key==='Enter')jumpPage()">
+      <button type="button" onclick="jumpPage()">前往</button>
+    </label>
+    <label>區間
+      <input id="pdf_rng" type="text" placeholder="1-10, 25" style="width:110px">
+      <button type="button" onclick="batchRotate()">旋轉</button>
+      <button type="button" class="del" onclick="batchDelete()">刪除</button>
+      <button type="button" class="pri" onclick="exportRange()">僅匯出</button>
+    </label>
+  </div>
+
+  <div id="pdf_prog" class="prog-box">
+    <span id="pdf_prog_txt">處理中...</span>
+    <progress id="pdf_prog_bar" max="100" value="0"></progress>
+  </div>
+
+  <div id="pdf_grid" class="pdf-grid"></div>
+</section>
+
+<!-- 3. PDF COMPRESS -->
+<section id="t_cmp" class="panel">
+  <div id="cmp_drop" class="drop" onclick="$('cmp_in').click()">
+    <strong>點擊選取或拖曳要瘦身的 PDF 至此</strong>
+    <small>本機重新採樣壓縮，適合掃描檔與大圖簡報</small>
+    <input id="cmp_in" class="file-in" type="file" accept=".pdf">
+  </div>
+
+  <div id="cmp_bar" class="bar hide">
+    <span id="cmp_info" class="mono"></span>
+    <label>壓縮等級
+      <select id="cmp_prof">
+        <option value="web" selected>輕量 72 DPI (品質 60%)</option>
+        <option value="balanced">平衡 120 DPI (品質 78%)</option>
+        <option value="print">高解析 150 DPI (品質 88%)</option>
+      </select>
+    </label>
+    <div class="grow">
+      <button id="btn_cmp" class="pri" type="button" onclick="startCompress()">開始壓縮</button>
+    </div>
+  </div>
+
+  <div id="cmp_prog" class="prog-box">
+    <span id="cmp_prog_txt">處理中...</span>
+    <progress id="cmp_prog_bar" max="100" value="0"></progress>
+  </div>
+
+  <div id="cmp_res" class="result hide">
+    <span id="cmp_stat"></span>
+    <a id="cmp_dl" download="compressed.pdf">下載瘦身 PDF</a>
+  </div>
+</section>
+
+<!-- MINIMAL NATIVE DIALOGS: PREVIEW & COMPARE -->
+<dialog id="dlg_prev" onclose="cleanupPrevDlg()" onclick="if(event.target===this)this.close()">
+  <div class="dlg-hd">
+    <strong id="prev_title" class="mono">預覽</strong>
+    <button type="button" onclick="$('dlg_prev').close()">關閉 (Esc)</button>
+  </div>
+  <div class="dlg-stage">
+    <img id="prev_img" class="hide" alt="">
+    <canvas id="prev_cv" class="hide"></canvas>
+  </div>
+  <div id="prev_pdf_bar" class="dlg-ft hide">
+    <span id="prev_pdf_meta" class="mono"></span>
+    <span>
+      <button type="button" onclick="stepPrevPdf(-1)">上一頁</button>
+      <button type="button" onclick="stepPrevPdf(1)">下一頁</button>
+      <button type="button" onclick="rotPrevPdf()">旋轉 90°</button>
+      <button type="button" class="del" onclick="delPrevPdf()">刪除此頁</button>
+    </span>
+  </div>
+</dialog>
+
+<dialog id="dlg_cmp" onclose="cleanupCmpDlg()" onclick="if(event.target===this)this.close()">
+  <div class="dlg-hd">
+    <strong id="cmp_dlg_title" class="mono">前後畫質對比</strong>
+    <button type="button" onclick="$('dlg_cmp').close()">關閉 (Esc)</button>
+  </div>
+  <div class="dlg-stage">
+    <div class="cmp-wrap">
+      <img id="cmp_before" alt="原圖">
+      <img id="cmp_after" class="cmp-after" alt="轉檔後">
+      <div id="cmp_line" class="cmp-line"></div>
+    </div>
+  </div>
+  <div class="dlg-ft">
+    <span id="cmp_before_lbl" class="mono">左：原圖</span>
+    <label style="flex:1;min-width:160px;display:flex;align-items:center;gap:6px">
+      滑動對比 <input id="cmp_slider" type="range" min="0" max="100" value="50" style="flex:1" oninput="setCmpSplit(this.value)">
+    </label>
+    <span id="cmp_after_lbl" class="mono">右：轉檔後</span>
+  </div>
+</dialog>
+
+<script src="ui/lite.js"></script>
+</body>
+</html>
