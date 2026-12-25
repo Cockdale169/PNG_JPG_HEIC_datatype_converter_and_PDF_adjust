@@ -56,3 +56,18 @@ test('getChunkRange calculates chunk windows safely', () => {
   assert.deepEqual(utils.getChunkRange(250, 100, 99), { start: 200, end: 250, idx: 2, maxIdx: 2 });
   assert.deepEqual(utils.getChunkRange(50, 0, 0), { start: 0, end: 50, idx: 0, maxIdx: 0 });
 });
+
+test('computeSplitChunks splits page count into every-N slices', () => {
+  assert.deepEqual(utils.computeSplitChunks(5, 2), [{ start: 0, end: 2 }, { start: 2, end: 4 }, { start: 4, end: 5 }]);
+  assert.deepEqual(utils.computeSplitChunks(3, 1), [{ start: 0, end: 1 }, { start: 1, end: 2 }, { start: 2, end: 3 }]);
+  assert.deepEqual(utils.computeSplitChunks(0, 2), []);
+});
+
+test('computeCropBox trims percentage margins safely', () => {
+  assert.deepEqual(utils.computeCropBox({ x: 0, y: 0, width: 200, height: 100 }, { top: 10, bottom: 10, left: 5, right: 5 }), {
+    x: 10, y: 10, width: 180, height: 80
+  });
+  assert.deepEqual(utils.computeCropBox({ x: 0, y: 0, width: 200, height: 100 }, {}), {
+    x: 0, y: 0, width: 200, height: 100
+  });
+});

@@ -242,6 +242,40 @@
       </div>
     </div>
 
+    <details class="pdf-adv-panel liquid-glass" id="pdf_adv_panel" style="display:none">
+      <summary>進階工具：每 N 頁拆檔 · 浮水印 · 頁碼 · 裁切 / 對半切 · 簽名 · 抽文字 · 隱私清除</summary>
+      <div class="pdf-adv-body">
+        <div class="pdf-adv-row">
+          <label class="pdf-adv-lbl">每 <input type="number" id="pro_split_n" min="1" value="1" style="width:62px"> 頁拆檔</label>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn_pro_split" onclick="splitPdfEveryNPro()">拆分匯出</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn_pro_text" onclick="extractPdfTextPro()">抽取純文字 (.txt)</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="openSignModal()">手寫 / 上傳簽名</button>
+          <span id="pro_sig_status" style="font-size:12px;color:var(--t3)">尚未加入簽名</span>
+        </div>
+        <div class="pdf-adv-row">
+          <label class="pdf-adv-lbl">浮水印 <input type="text" id="pro_wm_text" placeholder="例：僅供內部審閱（留空不加）" style="width:200px"></label>
+          <label class="pdf-adv-lbl">色 <input type="color" id="pro_wm_color" value="#cc0000" style="width:32px;height:30px;border:1px solid var(--b2);border-radius:8px;background:transparent"></label>
+          <label class="pdf-adv-lbl">透明 <input type="number" id="pro_wm_op" min="5" max="100" value="22" style="width:64px">%</label>
+          <label class="pdf-adv-lbl">角度 <input type="number" id="pro_wm_ang" min="-180" max="180" value="-30" style="width:68px">°</label>
+          <label class="pdf-adv-lbl"><input type="checkbox" id="pro_wm_tile"> 平鋪</label>
+        </div>
+        <div class="pdf-adv-row">
+          <label class="pdf-adv-lbl"><input type="checkbox" id="pro_pn_on"> 自動加頁碼</label>
+          <select id="pro_pn_pos" class="pdf-adv-sel"><option value="bottom-center" selected>底部置中</option><option value="bottom-right">右下角</option><option value="top-right">右上角</option></select>
+          <select id="pro_pn_fmt" class="pdf-adv-sel"><option value="slash" selected>1 / N</option><option value="num">1</option><option value="zh">第 1 頁</option></select>
+          <label class="pdf-adv-lbl"><input type="checkbox" id="pro_pn_skip"> 跳過第 1 頁（封面）</label>
+        </div>
+        <div class="pdf-adv-row">
+          <label class="pdf-adv-lbl">裁切(%) 上<input type="number" id="pro_crop_t" min="0" max="45" value="0" style="width:56px"></label>
+          <label class="pdf-adv-lbl">下<input type="number" id="pro_crop_b" min="0" max="45" value="0" style="width:56px"></label>
+          <label class="pdf-adv-lbl">左<input type="number" id="pro_crop_l" min="0" max="45" value="0" style="width:56px"></label>
+          <label class="pdf-adv-lbl">右<input type="number" id="pro_crop_r" min="0" max="45" value="0" style="width:56px"></label>
+          <label class="pdf-adv-lbl"><input type="checkbox" id="pro_split_spreads"> 跨頁左右對半切</label>
+          <label class="pdf-adv-lbl"><input type="checkbox" id="pro_strip_meta" checked> 匯出時清除作者/軟體中繼資料</label>
+        </div>
+      </div>
+    </details>
+
     <div id="pdf_export_progress" class="batch-progress-strip liquid-glass">
       <div style="display:flex;justify-content:space-between;align-items:center">
         <span id="pdf_export_label" style="font-size:13px;font-weight:600">正在匯出 PDF...</span>
@@ -271,7 +305,14 @@
           <div style="font-size:11px;font-weight:600;color:var(--t3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px">選擇壓縮等級</div>
           <div id="compress_info" style="font-size:13.5px;font-weight:500;color:var(--t2);font-variant-numeric:tabular-nums"></div>
         </div>
-        <button class="btn btn-primary" id="btn_start_pdf_compress" onclick="startPdfCompression()" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4.5 13.5h6.5L10 22l9.5-11.5H13L13 2z"/></svg><span>開始壓縮</span></button>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <select id="pdf_compress_color" class="pdf-adv-sel" title="色彩模式">
+            <option value="color" selected>原色</option>
+            <option value="gray">灰階（省空間）</option>
+            <option value="bw">高對比黑白（掃描強化）</option>
+          </select>
+          <button class="btn btn-primary" id="btn_start_pdf_compress" onclick="startPdfCompression()" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4.5 13.5h6.5L10 22l9.5-11.5H13L13 2z"/></svg><span>開始壓縮</span></button>
+        </div>
       </div>
       <select id="pdf_compress_profile" style="display:none"><option value="web" selected>web</option><option value="balanced">balanced</option><option value="print">print</option></select>
       <div class="tier-grid" id="pdf_tier_grid">
@@ -453,6 +494,31 @@
       <span class="compare-badge left" id="compare_before_badge">原圖</span>
       <span class="compare-badge right" id="compare_after_badge">轉檔後</span>
       <div class="compare-divider" id="compare_divider"><div class="compare-handle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6" transform="translate(-4,0)"/><polyline points="9 18 15 12 9 6" transform="translate(4,0)"/></svg></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="sign_modal" onclick="if(event.target===this)closeSignModal()">
+  <div class="modal-sheet" style="max-width:460px;text-align:left" role="dialog" aria-modal="true" aria-label="手寫簽名">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+      <h3 class="modal-title" style="margin:0;font-size:16px">手寫 / 上傳簽名</h3>
+      <button class="icon-btn" onclick="closeSignModal()" type="button" aria-label="關閉"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    </div>
+    <canvas id="pro_sig_canvas" width="400" height="150"></canvas>
+    <div class="pdf-adv-row" style="margin-top:10px">
+      <select id="pro_sig_color" class="pdf-adv-sel"><option value="#111111" selected>黑墨</option><option value="#0b3d91">藍墨</option><option value="#b00020">紅印</option></select>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="clearProSig()">清除</button>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('pro_sig_file').click()">上傳簽名圖</button>
+      <input id="pro_sig_file" class="file-input" type="file" accept="image/png,image/jpeg,image/webp" onchange="loadProSigFile(this.files[0])">
+    </div>
+    <div class="pdf-adv-row" style="margin-top:10px">
+      <label class="pdf-adv-lbl">頁碼 <input type="number" id="pro_sig_page" min="0" value="0" style="width:62px" title="0=最後一頁"> (0=末頁)</label>
+      <select id="pro_sig_pos" class="pdf-adv-sel"><option value="bottom-right" selected>右下角</option><option value="bottom-left">左下角</option><option value="center">置中</option></select>
+      <label class="pdf-adv-lbl">寬 <input type="number" id="pro_sig_size" min="10" max="60" value="25" style="width:58px">%</label>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+      <button type="button" class="btn btn-danger btn-sm" onclick="removeProSig()">移除簽名</button>
+      <button type="button" class="btn btn-primary btn-sm" onclick="saveProSig()">套用簽名</button>
     </div>
   </div>
 </div>

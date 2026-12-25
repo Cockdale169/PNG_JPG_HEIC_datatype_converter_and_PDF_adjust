@@ -344,7 +344,7 @@
     liveT.forEach(dropThumb); liveT.clear(); visIds.clear(); rQueue.length = 0; destroyDocs();
     pages = []; chunkIdx = 0; chunkSz = 0;
     await appendPdf(file);
-    $('pdf_bar').classList.remove('hide'); $('pdf_tools').classList.remove('hide');
+    $('pdf_bar').classList.remove('hide'); $('pdf_tools').classList.remove('hide'); $('pdf_adv').classList.remove('hide');
     if (pages.length > 150) { chunkSz = 100; $('pdf_chunk').value = '100'; renderGrid(); }
     if (sortInst) sortInst.destroy();
     sortInst = new window.Sortable(grid, {
@@ -425,7 +425,7 @@
     liveT.forEach(dropThumb); liveT.clear(); visIds.clear(); rQueue.length = 0;
     pages.forEach(p => { p.srcFile = p.pdfDoc = p.el = null; });
     destroyDocs(); pages = []; grid.replaceChildren();
-    $('pdf_bar').classList.add('hide'); $('pdf_tools').classList.add('hide');
+    $('pdf_bar').classList.add('hide'); $('pdf_tools').classList.add('hide'); $('pdf_adv').classList.add('hide');
     msg('已清空 PDF 編排區並釋放記憶體。');
   }
   function jumpPage() {
@@ -462,6 +462,34 @@
     if (!pages.length) return;
     await runExportPages(pages, `Reordered_${new Date().toISOString().slice(0, 10)}.pdf`);
   }
+  let savedSignature = null;
+  function getPdfExportOptions() {
+    const wmText = ($('wm_text')?.value || '').trim();
+    return {
+      splitSpreads: !!$('split_spreads')?.checked,
+      stripMetadata: !!$('strip_meta')?.checked,
+      crop: {
+        top: +($('crop_t')?.value || 0),
+        bottom: +($('crop_b')?.value || 0),
+        left: +($('crop_l')?.value || 0),
+        right: +($('crop_r')?.value || 0)
+      },
+      watermark: wmText ? {
+        text: wmText,
+        color: $('wm_color')?.value || '#cc0000',
+        opacity: (+($('wm_op')?.value || 22)) / 100,
+        angle: +($('wm_ang')?.value ?? -30),
+        tiled: !!$('wm_tile')?.checked
+      } : null,
+      pageNumbers: $('pn_on')?.checked ? {
+        enabled: true,
+        position: $('pn_pos')?.value || 'bottom-center',
+        format: $('pn_fmt')?.value || 'slash',
+        skipFirst: !!$('pn_skip')?.checked
+      } : null,
+      signature: savedSignature
+    };
+  }
   async function runExportPages(list, name) {
     const btn = $('btn_pexp'), pbox = $('pdf_prog'), pbar = $('pdf_prog_bar'), ptxt = $('pdf_prog_txt');
     btn.disabled = true; pbox.style.display = 'block'; pbar.value = 0;
@@ -469,10 +497,43 @@
       const blob = await pdf.exportPdfPages(list, (done, total) => {
         pbar.value = Math.round((done / total) * 95);
         ptxt.textContent = `封裝 PDF：${done} / ${total} 頁`;
-      });
+      }, getPdfExportOptions());
       io.triggerDownload(blob, name);
       addStats(1, 0); msg(`已匯出 ${name}（共 ${list.length} 頁）。`);
     } catch (e) { msg('匯出失敗：' + e.message); }
+    finally { btn.disabled = false; pbox.style.display = 'none'; }
+  }
+  async function splitEveryN() {
+    if (!pages.length) return;
+    const n = Math.max(1, parseInt($('pdf_split_n').value, 10) || 1);
+    const mode = $('p2i_mode').value;
+    const btn = $('btn_split_n'), pbox = $('pdf_prog'), pbar = $('pdf_prog_bar'), ptxt = $('pdf_prog_txt');
+    btn.disabled = true; pbox.style.display = 'block'; pbar.value = 0;
+    try {
+      const res = await pdf.splitPdfEveryN(pages, n, mode, (cur, total, fname) => {
+        ptxt.textContent = `拆分 PDF (${cur}/${total})：${fname}`;
+        pbar.value = Math.round((cur / total) * 95);
+      }, getPdfExportOptions());
+      if (res.cancelled) return;
+      if (res.zipBlob) io.triggerDownload(res.zipBlob, `Split_PDFs_${new Date().toISOString().slice(0, 10)}.zip`);
+      addStats(res.count, 0);
+      msg(res.dirName ? `已拆分 ${res.count} 份 PDF 存入資料夾「${res.dirName}」。` : res.zipBlob ? `已拆分 ${res.count} 份 PDF 並打包 ZIP。` : `已拆分並逐檔下載 ${res.count} 份 PDF。`);
+    } catch (e) { msg('拆分失敗：' + e.message); }
+    finally { btn.disabled = false; pbox.style.display = 'none'; }
+  }
+  async function extractText() {
+    if (!pages.length) return;
+    const btn = $('btn_ext_txt'), pbox = $('pdf_prog'), pbar = $('pdf_prog_bar'), ptxt = $('pdf_prog_txt');
+    btn.disabled = true; pbox.style.display = 'block'; pbar.value = 0;
+    try {
+      const text = await pdf.extractPdfText(pages, (cur, total) => {
+        ptxt.textContent = `抽取文字：第 ${cur} / ${total} 頁`;
+        pbar.value = Math.round((cur / total) * 95);
+      });
+      io.triggerDownload(new Blob([text], { type: 'text/plain;charset=utf-8' }), `Extracted_Text_${new Date().toISOString().slice(0, 10)}.txt`);
+      addStats(1, 0);
+      msg(`已抽取 ${pages.length} 頁純文字並下載 .txt。`);
+    } catch (e) { msg('抽取文字失敗：' + e.message); }
     finally { btn.disabled = false; pbox.style.display = 'none'; }
   }
   async function exportPdfImages() {
@@ -511,13 +572,14 @@
   async function startCompress() {
     if (!cmpFile) return;
     const prof = $('cmp_prof').value;
+    const colorMode = $('cmp_color')?.value || 'color';
     const btn = $('btn_cmp'), pbox = $('cmp_prog'), pbar = $('cmp_prog_bar'), ptxt = $('cmp_prog_txt');
     btn.disabled = true; pbox.style.display = 'block'; $('cmp_res').classList.add('hide'); pbar.value = 0;
     try {
       const blob = await pdf.compressPdf(cmpFile, prof, (cur, total) => {
         ptxt.textContent = `壓縮中：第 ${cur} / ${total} 頁`;
         pbar.value = Math.round((cur / total) * 95);
-      });
+      }, colorMode);
       const sv = Math.max(0, Math.round(((cmpFile.size - blob.size) / cmpFile.size) * 100));
       if (cmpUrl) URL.revokeObjectURL(cmpUrl);
       cmpUrl = URL.createObjectURL(blob);
@@ -615,12 +677,72 @@
     $('dlg_cmp').showModal();
   }
 
+  /* ==================== 5. SIGNATURE PAD ==================== */
+  const sigCv = $('sig_canvas');
+  const sigCtx = sigCv ? sigCv.getContext('2d') : null;
+  let sigDrawing = false;
+  let sigHasInk = false;
+  if (sigCv && sigCtx) {
+    const pt = e => {
+      const r = sigCv.getBoundingClientRect();
+      return { x: (e.clientX - r.left) * (sigCv.width / r.width), y: (e.clientY - r.top) * (sigCv.height / r.height) };
+    };
+    sigCv.addEventListener('pointerdown', e => {
+      sigDrawing = true; sigHasInk = true;
+      sigCv.setPointerCapture(e.pointerId);
+      const p = pt(e);
+      sigCtx.beginPath(); sigCtx.moveTo(p.x, p.y);
+      sigCtx.strokeStyle = $('sig_color').value; sigCtx.lineWidth = 3; sigCtx.lineCap = 'round'; sigCtx.lineJoin = 'round';
+    });
+    sigCv.addEventListener('pointermove', e => {
+      if (!sigDrawing) return;
+      const p = pt(e); sigCtx.lineTo(p.x, p.y); sigCtx.stroke();
+    });
+    ['pointerup', 'pointercancel'].forEach(ev => sigCv.addEventListener(ev, () => { sigDrawing = false; }));
+  }
+  function openSignDlg() { $('dlg_sign').showModal(); }
+  function clearSigPad() { if (sigCtx) { sigCtx.clearRect(0, 0, sigCv.width, sigCv.height); sigHasInk = false; } }
+  function loadSigImage(file) {
+    if (!file || !sigCtx) return;
+    $('sig_file_in').value = '';
+    const im = new Image(), u = URL.createObjectURL(file);
+    im.onload = () => {
+      URL.revokeObjectURL(u);
+      sigCtx.clearRect(0, 0, sigCv.width, sigCv.height);
+      const sc = Math.min(sigCv.width / Math.max(im.width, 1), sigCv.height / Math.max(im.height, 1));
+      const dw = im.width * sc, dh = im.height * sc;
+      sigCtx.drawImage(im, (sigCv.width - dw) / 2, (sigCv.height - dh) / 2, dw, dh);
+      sigHasInk = true;
+    };
+    im.src = u;
+  }
+  function saveSig() {
+    if (!sigHasInk) return msg('請先手寫或上傳簽名圖。');
+    const pNum = parseInt($('sig_page').value, 10) || 0;
+    savedSignature = {
+      pngBytes: utils.dataUrlToU8(sigCv.toDataURL('image/png')),
+      pageIndex: pNum <= 0 ? -1 : pNum - 1,
+      position: $('sig_pos').value,
+      widthRatio: (+$('sig_size').value || 25) / 100
+    };
+    $('sig_status').textContent = `已套用簽名（${pNum <= 0 ? '末頁' : '第 ' + pNum + ' 頁'}）`;
+    $('dlg_sign').close();
+    msg('已套用簽名，匯出 PDF 時會自動蓋上。');
+  }
+  function removeSig() {
+    savedSignature = null;
+    clearSigPad();
+    $('sig_status').textContent = '尚未加入簽名';
+    $('dlg_sign').close();
+  }
+
   /* Expose inline HTML handlers */
   Object.assign(window, {
     $, switchTab, onResizeChange, onLockChange, onCW, onCH,
     processAllImages, exportImagesToPdf, downloadAllFiles, saveAllToFolder, downloadAllZip, clearImages,
     dlOneImg, rmImg, openImgPreview, openCompare, setCmpSplit, cleanupCmpDlg,
     appendPdfFiles, rotateAll, resetPdf, exportPdfImages, exportEditedPdf,
+    splitEveryN, extractText, openSignDlg, clearSigPad, loadSigImage, saveSig, removeSig,
     setChunk, stepChunk, jumpPage, batchRotate, batchDelete, exportRange,
     rotPage, delPage, openPdfPreview, stepPrevPdf, rotPrevPdf, delPrevPdf, cleanupPrevDlg,
     startCompress

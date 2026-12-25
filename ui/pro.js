@@ -732,6 +732,7 @@ async function loadInitialPdf(file) {
   await appendPdfFile(file);
   $('pdf_ctrl_bar').style.display = 'flex';
   $('pdf_power_bar').style.display = 'flex';
+  $('pdf_adv_panel').style.display = 'block';
   if (pdfPagesList.length > 150) setPdfChunkSize(100, true);
   initSortable();
 }
@@ -939,7 +940,7 @@ function resetPdfStudio() {
   hqThumbCache.forEach(c => { c.width = c.height = 0; }); hqThumbCache.clear();
   pdfPagesList.forEach(p => { p.srcFile = p.pdfDoc = p.canvasThumb = p._thumbEl = null; });
   destroyPdfDocs(); pdfPagesList = []; pdfGrid.replaceChildren();
-  $('pdf_ctrl_bar').style.display = $('pdf_power_bar').style.display = 'none';
+  $('pdf_ctrl_bar').style.display = $('pdf_power_bar').style.display = $('pdf_adv_panel').style.display = 'none';
   hideZoomTooltip(); closeMobilePreview(); showToast('已重置 PDF 編排工作台');
 }
 async function exportEditedPdf() {
@@ -975,6 +976,106 @@ async function exportPdfToImagesZip() {
     strip.classList.remove('visible');
   }
 }
+let proSavedSignature = null;
+function getProPdfExportOptions() {
+  const wmText = ($('pro_wm_text')?.value || '').trim();
+  return {
+    splitSpreads: !!$('pro_split_spreads')?.checked,
+    stripMetadata: !!$('pro_strip_meta')?.checked,
+    crop: {
+      top: +($('pro_crop_t')?.value || 0),
+      bottom: +($('pro_crop_b')?.value || 0),
+      left: +($('pro_crop_l')?.value || 0),
+      right: +($('pro_crop_r')?.value || 0)
+    },
+    watermark: wmText ? {
+      text: wmText,
+      color: $('pro_wm_color')?.value || '#cc0000',
+      opacity: (+($('pro_wm_op')?.value || 22)) / 100,
+      angle: +($('pro_wm_ang')?.value ?? -30),
+      tiled: !!$('pro_wm_tile')?.checked
+    } : null,
+    pageNumbers: $('pro_pn_on')?.checked ? {
+      enabled: true,
+      position: $('pro_pn_pos')?.value || 'bottom-center',
+      format: $('pro_pn_fmt')?.value || 'slash',
+      skipFirst: !!$('pro_pn_skip')?.checked
+    } : null,
+    signature: proSavedSignature
+  };
+}
+async function splitPdfEveryNPro() {
+  if (!pdfPagesList.length) return showToast('目前沒有任何頁面可拆分');
+  const n = Math.max(1, parseInt($('pro_split_n').value, 10) || 1);
+  const mode = $('pdf_img_export_mode')?.value || 'files';
+  const btn = $('btn_pro_split'), strip = $('pdf_export_progress'), bar = $('pdf_export_bar'), pctEl = $('pdf_export_pct'), lbl = $('pdf_export_label');
+  btn.disabled = true; strip.classList.add('visible'); bar.style.width = '0%'; pctEl.textContent = '0%';
+  try {
+    const res = await window.QuC.pdf.splitPdfEveryN(pdfPagesList, n, mode, (cur, total, fname) => {
+      const pct = Math.round((cur / total) * 95);
+      bar.style.width = pct + '%'; pctEl.textContent = pct + '%'; lbl.textContent = `拆分 PDF (${cur}/${total})：${fname}`;
+    }, getProPdfExportOptions());
+    if (res.cancelled) return;
+    if (res.zipBlob) triggerDownload(res.zipBlob, `QuC_Split_${new Date().toISOString().slice(0, 10)}.zip`);
+    recordStats(res.count, 0); triggerAmbientPulse();
+    showToast(res.dirName ? `已拆分 ${res.count} 份 PDF 存入「${res.dirName}」` : res.zipBlob ? `已拆分 ${res.count} 份 PDF 並打包 ZIP` : `已逐檔下載 ${res.count} 份拆分 PDF`, true);
+  } catch (e) { showToast('拆分失敗：' + e.message); }
+  finally { btn.disabled = false; strip.classList.remove('visible'); }
+}
+async function extractPdfTextPro() {
+  if (!pdfPagesList.length) return showToast('目前沒有任何頁面可抽取文字');
+  const btn = $('btn_pro_text'), strip = $('pdf_export_progress'), bar = $('pdf_export_bar'), pctEl = $('pdf_export_pct'), lbl = $('pdf_export_label');
+  btn.disabled = true; strip.classList.add('visible'); bar.style.width = '0%'; pctEl.textContent = '0%';
+  try {
+    const text = await window.QuC.pdf.extractPdfText(pdfPagesList, (cur, total) => {
+      const pct = Math.round((cur / total) * 95);
+      bar.style.width = pct + '%'; pctEl.textContent = pct + '%'; lbl.textContent = `抽取文字：第 ${cur} / ${total} 頁`;
+    });
+    triggerDownload(new Blob([text], { type: 'text/plain;charset=utf-8' }), `QuC_Text_${new Date().toISOString().slice(0, 10)}.txt`);
+    recordStats(1, 0); triggerAmbientPulse(); showToast(`已抽取 ${pdfPagesList.length} 頁純文字`, true);
+  } catch (e) { showToast('抽取文字失敗：' + e.message); }
+  finally { btn.disabled = false; strip.classList.remove('visible'); }
+}
+const proSigCv = $('pro_sig_canvas'), proSigCtx = proSigCv ? proSigCv.getContext('2d') : null;
+let proSigDrawing = false, proSigHasInk = false;
+if (proSigCv && proSigCtx) {
+  const pt = e => { const r = proSigCv.getBoundingClientRect(); return { x: (e.clientX - r.left) * (proSigCv.width / r.width), y: (e.clientY - r.top) * (proSigCv.height / r.height) }; };
+  proSigCv.addEventListener('pointerdown', e => {
+    proSigDrawing = true; proSigHasInk = true; proSigCv.setPointerCapture(e.pointerId);
+    const p = pt(e); proSigCtx.beginPath(); proSigCtx.moveTo(p.x, p.y);
+    proSigCtx.strokeStyle = $('pro_sig_color').value; proSigCtx.lineWidth = 3; proSigCtx.lineCap = 'round'; proSigCtx.lineJoin = 'round';
+  });
+  proSigCv.addEventListener('pointermove', e => { if (!proSigDrawing) return; const p = pt(e); proSigCtx.lineTo(p.x, p.y); proSigCtx.stroke(); });
+  ['pointerup', 'pointercancel'].forEach(ev => proSigCv.addEventListener(ev, () => { proSigDrawing = false; }));
+}
+function openSignModal() { $('sign_modal').classList.add('open'); }
+function closeSignModal() { $('sign_modal').classList.remove('open'); }
+function clearProSig() { if (proSigCtx) { proSigCtx.clearRect(0, 0, proSigCv.width, proSigCv.height); proSigHasInk = false; } }
+function loadProSigFile(file) {
+  if (!file || !proSigCtx) return;
+  $('pro_sig_file').value = '';
+  const im = new Image(), u = URL.createObjectURL(file);
+  im.onload = () => {
+    URL.revokeObjectURL(u); proSigCtx.clearRect(0, 0, proSigCv.width, proSigCv.height);
+    const sc = Math.min(proSigCv.width / Math.max(im.width, 1), proSigCv.height / Math.max(im.height, 1));
+    proSigCtx.drawImage(im, (proSigCv.width - im.width * sc) / 2, (proSigCv.height - im.height * sc) / 2, im.width * sc, im.height * sc);
+    proSigHasInk = true;
+  };
+  im.src = u;
+}
+function saveProSig() {
+  if (!proSigHasInk) return showToast('請先手寫或上傳簽名圖');
+  const pNum = parseInt($('pro_sig_page').value, 10) || 0;
+  proSavedSignature = {
+    pngBytes: window.QuC.utils.dataUrlToU8(proSigCv.toDataURL('image/png')),
+    pageIndex: pNum <= 0 ? -1 : pNum - 1,
+    position: $('pro_sig_pos').value,
+    widthRatio: (+$('pro_sig_size').value || 25) / 100
+  };
+  $('pro_sig_status').textContent = `已套用簽名（${pNum <= 0 ? '末頁' : '第 ' + pNum + ' 頁'}）`;
+  closeSignModal(); showToast('已套用簽名，匯出 PDF 時會自動蓋上', true);
+}
+function removeProSig() { proSavedSignature = null; clearProSig(); $('pro_sig_status').textContent = '尚未加入簽名'; closeSignModal(); }
 async function exportPdfPages(pages, filename) {
   const btn = $('btn_export_pdf'), strip = $('pdf_export_progress'), bar = $('pdf_export_bar'), pctEl = $('pdf_export_pct'), lbl = $('pdf_export_label');
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span><span>匯出中...</span>';
@@ -983,7 +1084,7 @@ async function exportPdfPages(pages, filename) {
     const blob = await window.QuC.pdf.exportPdfPages(pages, (done, total) => {
       const pct = Math.round((done / total) * 95);
       bar.style.width = pct + '%'; pctEl.textContent = pct + '%'; lbl.textContent = `批次封裝中：第 ${done} / ${total} 頁`;
-    });
+    }, getProPdfExportOptions());
     bar.style.width = '100%'; pctEl.textContent = '100%';
     triggerDownload(blob, filename);
     recordStats(1, 0); triggerAmbientPulse(); showToast(`PDF 匯出成功（共 ${pages.length} 頁）`, true);
@@ -1009,13 +1110,14 @@ function loadCompressPdf(file) {
 async function startPdfCompression() {
   if (!targetCompressFile) return;
   const prof = $('pdf_compress_profile').value;
+  const colorMode = $('pdf_compress_color')?.value || 'color';
   const box = $('compress_progress_box'), bar = $('compress_progress_bar'), pctEl = $('compress_percent_text'), stEl = $('compress_status_text'), btn = $('btn_start_pdf_compress');
   box.style.display = 'flex'; btn.disabled = true; $('compress_result_card').style.display = 'none';
   try {
     const blob = await window.QuC.pdf.compressPdf(targetCompressFile, prof, (i, total) => {
       const pct = Math.round((i / total) * 100);
       bar.style.width = pct + '%'; pctEl.textContent = pct + '%'; stEl.textContent = `重新渲染壓縮第 ${i} / ${total} 頁...`;
-    });
+    }, colorMode);
     const origSz = targetCompressFile.size, newSz = blob.size, ratio = Math.max(0, Math.round(((origSz - newSz) / origSz) * 100));
     $('compress_result_card').style.display = 'flex';
     $('compress_stat_summary').innerHTML = `<span>原始 <strong>${formatSize(origSz)}</strong> → 壓縮後 <strong>${formatSize(newSz)}</strong></span><span class="tag tag-success">節省 ${ratio}%</span>`;

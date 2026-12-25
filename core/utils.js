@@ -96,6 +96,30 @@
     return String(mime || 'image/jpeg').split('/')[1].replace('jpeg', 'jpg');
   }
 
+  function computeSplitChunks(total, everyN) {
+    const n = Math.max(1, parseInt(everyN, 10) || 1);
+    if (!total || total < 1) return [];
+    const chunks = [];
+    for (let start = 0; start < total; start += n) {
+      chunks.push({ start, end: Math.min(total, start + n) });
+    }
+    return chunks;
+  }
+
+  function computeCropBox(box, margins) {
+    const clamp = v => Math.max(0, Math.min(45, parseFloat(v) || 0)) / 100;
+    const round2 = v => Math.round(v * 100) / 100;
+    const t = clamp(margins?.top);
+    const r = clamp(margins?.right);
+    const b = clamp(margins?.bottom);
+    const l = clamp(margins?.left);
+    const nx = round2(box.x + box.width * l);
+    const ny = round2(box.y + box.height * b);
+    const nw = Math.max(10, round2(box.width * (1 - l - r)));
+    const nh = Math.max(10, round2(box.height * (1 - t - b)));
+    return { x: nx, y: ny, width: nw, height: nh };
+  }
+
   const api = {
     formatSize,
     escapeHtml,
@@ -105,7 +129,9 @@
     getTargetBytes,
     computeResizeDims,
     getChunkRange,
-    mimeToExt
+    mimeToExt,
+    computeSplitChunks,
+    computeCropBox
   };
 
   root.QuC = root.QuC || {};

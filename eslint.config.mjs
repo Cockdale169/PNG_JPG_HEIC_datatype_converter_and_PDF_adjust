@@ -38,7 +38,7 @@ export default [
       }
     },
     rules: {
-      'no-unused-vars': ['warn', { argsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_', varsIgnorePattern: '^(toggle|show|open|run|select|switch|on|remove|clear|process|download|save|export|step|jump|batch|rotate|delete|start)' }],
+      'no-unused-vars': ['warn', { argsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_', varsIgnorePattern: '^(toggle|show|open|run|select|switch|on|remove|clear|process|download|save|export|step|jump|batch|rotate|delete|start|split|extract|load)' }],
       'no-empty': ['error', { allowEmptyCatch: true }]
     }
   },

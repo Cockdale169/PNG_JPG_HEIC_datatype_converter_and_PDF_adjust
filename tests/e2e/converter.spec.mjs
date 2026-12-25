@@ -18,9 +18,13 @@ async function createFixtures() {
   fs.writeFileSync(img2, Buffer.from(TINY_PNG_B64, 'base64'));
 
   const doc = await PDFLib.PDFDocument.create();
+  doc.setAuthor('Secret Test Author');
+  doc.setTitle('Secret Test Title');
+  const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
   for (let i = 0; i < 3; i++) {
     const page = doc.addPage([200, 260]);
     page.drawRectangle({ x: 20, y: 20, width: 160, height: 220 });
+    page.drawText(`Hello QuC Page ${i + 1}`, { x: 30, y: 120, size: 14, font });
   }
   const pdfPath = path.join(dir, 'sample3p.pdf');
   fs.writeFileSync(pdfPath, Buffer.from(await doc.save()));
@@ -86,16 +90,62 @@ test('lite.html: image convert, compare dialog, individual download, PDF organiz
   await page.locator('#pdf_tools').getByRole('button', { name: '刪除' }).click();
   await expect(page.locator('#pdf_sum')).toHaveText('共 2 頁');
 
-  // Export edited PDF
+  // Open advanced tools: extract text, watermark (CJK), page numbers, crop + split spreads, signature, metadata strip
+  await page.locator('#pdf_adv summary').click();
+
+  const [dlTxt] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('#btn_ext_txt')
+  ]);
+  const txtPath = await dlTxt.path();
+  const extracted = fs.readFileSync(txtPath, 'utf8');
+  expect(extracted).toContain('Hello QuC Page 1');
+  expect(extracted).toContain('Hello QuC Page 3');
+
+  // Signature pad draw & save
+  await page.getByRole('button', { name: '手寫 / 上傳簽名' }).click();
+  await expect(page.locator('#dlg_sign')).toBeVisible();
+  const box = await page.locator('#sig_canvas').boundingBox();
+  await page.mouse.move(box.x + 20, box.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 120, box.y + 80);
+  await page.mouse.up();
+  await page.getByRole('button', { name: '套用簽名' }).click();
+  await expect(page.locator('#sig_status')).toContainText('已套用簽名');
+
+  // Watermark + Page Numbers + Crop + Split Spreads (2 pages -> 4 pages) + Strip Metadata
+  await page.fill('#wm_text', '僅供內部審閱');
+  await page.check('#pn_on');
+  await page.selectOption('#pn_fmt', 'zh');
+  await page.fill('#crop_t', '5');
+  await page.check('#split_spreads');
+  await page.check('#strip_meta');
+
+  // Export edited PDF & verify 4 pages and stripped metadata
   const [dlPdf] = await Promise.all([
     page.waitForEvent('download'),
     page.click('#btn_pexp')
   ]);
   expect(dlPdf.suggestedFilename()).toMatch(/^Reordered_.*\.pdf$/);
+  const outDoc = await PDFLib.PDFDocument.load(fs.readFileSync(await dlPdf.path()));
+  expect(outDoc.getPageCount()).toBe(4);
+  expect(outDoc.getAuthor() || '').toBe('');
+  expect(outDoc.getTitle() || '').toBe('');
 
-  // 3. PDF Compress
+  // Split every 1 page into ZIP
+  await page.uncheck('#split_spreads');
+  await page.selectOption('#p2i_mode', 'zip');
+  await page.fill('#pdf_split_n', '1');
+  const [dlSplitZip] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('#btn_split_n')
+  ]);
+  expect(dlSplitZip.suggestedFilename()).toMatch(/^Split_PDFs_.*\.zip$/);
+
+  // 3. PDF Compress (High-contrast B&W scan enhancement)
   await page.getByRole('button', { name: /PDF 瘦身壓縮/ }).click();
   await page.setInputFiles('#cmp_in', fixtures.pdfPath);
+  await page.selectOption('#cmp_color', 'bw');
   await page.click('#btn_cmp');
   await expect(page.locator('#cmp_res')).toBeVisible();
   await expect(page.locator('#cmp_dl')).toHaveAttribute('download', /Compressed_sample3p\.pdf/);

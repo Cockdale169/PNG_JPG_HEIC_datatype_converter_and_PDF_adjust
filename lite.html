@@ -74,6 +74,12 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .cmp-after{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;clip-path:inset(0 0 0 50%)}
 .cmp-line{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#0055cc;pointer-events:none}
 .dlg-ft{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;font-size:12px}
+details.adv{background:#fff;border:1px solid #ccc;padding:6px 10px;margin-bottom:10px;font-size:13px}
+details.adv summary{cursor:pointer;font-weight:600;user-select:none}
+.adv-grid{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid #e0e0e0}
+.adv-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.adv-row label{font-size:12px;color:#333;display:inline-flex;align-items:center;gap:4px}
+#sig_canvas{border:1px solid #888;background:#fff;touch-action:none;cursor:crosshair;display:block}
 </style>
 </head>
 <body>
@@ -219,6 +225,48 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
     </label>
   </div>
 
+  <details id="pdf_adv" class="adv hide">
+    <summary>進階工具（每 N 頁拆檔 · 浮水印 · 頁碼 · 裁切/對半切 · 簽名 · 抽文字 · 隱私清除）</summary>
+    <div class="adv-grid">
+      <div class="adv-row">
+        <label>每 <input id="pdf_split_n" type="number" min="1" value="1" style="width:52px"> 頁拆成獨立 PDF</label>
+        <button id="btn_split_n" type="button" onclick="splitEveryN()">拆分匯出</button>
+        <button id="btn_ext_txt" type="button" onclick="extractText()">抽取純文字 (.txt)</button>
+        <button type="button" onclick="openSignDlg()">手寫 / 上傳簽名</button>
+        <span id="sig_status" class="meta">尚未加入簽名</span>
+      </div>
+      <div class="adv-row">
+        <label>浮水印 <input id="wm_text" type="text" placeholder="例：僅供內部審閱（留空不加）" style="width:180px"></label>
+        <label>色 <input id="wm_color" type="color" value="#cc0000" style="width:28px;height:24px;padding:0;border:1px solid #999"></label>
+        <label>透明 <input id="wm_op" type="number" min="5" max="100" value="22" style="width:52px">%</label>
+        <label>角度 <input id="wm_ang" type="number" min="-180" max="180" value="-30" style="width:56px">°</label>
+        <label><input id="wm_tile" type="checkbox">平鋪</label>
+      </div>
+      <div class="adv-row">
+        <label><input id="pn_on" type="checkbox">自動加頁碼</label>
+        <select id="pn_pos">
+          <option value="bottom-center" selected>底部置中</option>
+          <option value="bottom-right">右下角</option>
+          <option value="top-right">右上角</option>
+        </select>
+        <select id="pn_fmt">
+          <option value="slash" selected>1 / N</option>
+          <option value="num">1</option>
+          <option value="zh">第 1 頁</option>
+        </select>
+        <label><input id="pn_skip" type="checkbox">跳過第 1 頁（封面）</label>
+      </div>
+      <div class="adv-row">
+        <label>無損裁切(%) 上<input id="crop_t" type="number" min="0" max="45" value="0" style="width:46px"></label>
+        <label>下<input id="crop_b" type="number" min="0" max="45" value="0" style="width:46px"></label>
+        <label>左<input id="crop_l" type="number" min="0" max="45" value="0" style="width:46px"></label>
+        <label>右<input id="crop_r" type="number" min="0" max="45" value="0" style="width:46px"></label>
+        <label><input id="split_spreads" type="checkbox">跨頁左右對半切（雙頁掃描變單頁）</label>
+        <label><input id="strip_meta" type="checkbox" checked>匯出時清除作者/軟體中繼資料</label>
+      </div>
+    </div>
+  </details>
+
   <div id="pdf_prog" class="prog-box">
     <span id="pdf_prog_txt">處理中...</span>
     <progress id="pdf_prog_bar" max="100" value="0"></progress>
@@ -242,6 +290,13 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
         <option value="web" selected>輕量 72 DPI (品質 60%)</option>
         <option value="balanced">平衡 120 DPI (品質 78%)</option>
         <option value="print">高解析 150 DPI (品質 88%)</option>
+      </select>
+    </label>
+    <label>色彩
+      <select id="cmp_color">
+        <option value="color" selected>原色</option>
+        <option value="gray">灰階（省空間）</option>
+        <option value="bw">高對比黑白（掃描強化）</option>
       </select>
     </label>
     <div class="grow">
@@ -299,6 +354,39 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
       滑動對比 <input id="cmp_slider" type="range" min="0" max="100" value="50" style="flex:1" oninput="setCmpSplit(this.value)">
     </label>
     <span id="cmp_after_lbl" class="mono">右：轉檔後</span>
+  </div>
+</dialog>
+
+<dialog id="dlg_sign" onclick="if(event.target===this)this.close()">
+  <div class="dlg-hd">
+    <strong>手寫 / 上傳簽名（匯出 PDF 時自動蓋上）</strong>
+    <button type="button" onclick="$('dlg_sign').close()">關閉 (Esc)</button>
+  </div>
+  <canvas id="sig_canvas" width="380" height="140"></canvas>
+  <div class="dlg-ft">
+    <label>筆色
+      <select id="sig_color">
+        <option value="#111111" selected>黑墨</option>
+        <option value="#0b3d91">藍墨</option>
+        <option value="#b00020">紅印</option>
+      </select>
+    </label>
+    <button type="button" onclick="clearSigPad()">清除重畫</button>
+    <button type="button" onclick="$('sig_file_in').click()">上傳簽名圖</button>
+    <input id="sig_file_in" class="file-in" type="file" accept="image/png,image/jpeg,image/webp" onchange="loadSigImage(this.files[0])">
+  </div>
+  <div class="dlg-ft">
+    <label>蓋在第 <input id="sig_page" type="number" min="0" value="0" style="width:52px" title="0 表示最後一頁"> 頁（0=末頁）</label>
+    <label>位置
+      <select id="sig_pos">
+        <option value="bottom-right" selected>右下角</option>
+        <option value="bottom-left">左下角</option>
+        <option value="center">置中</option>
+      </select>
+    </label>
+    <label>寬度 <input id="sig_size" type="number" min="10" max="60" value="25" style="width:48px">%</label>
+    <button type="button" class="del" onclick="removeSig()">移除簽名</button>
+    <button type="button" class="pri" onclick="saveSig()">套用簽名</button>
   </div>
 </dialog>
 
